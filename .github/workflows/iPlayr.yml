@@ -1,0 +1,60 @@
+name: Build iPlayr
+
+on:
+  push:
+    paths:
+      - '.github/workflows/iPlayr.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 25
+
+    steps:
+      - name: Download iPlayr
+        uses: actions/checkout@v4
+        with:
+          repository: keremersu35/ipod-player
+          ref: b48fcbaa4cdff8e081d0493417bfe7b34fddf9e5
+          persist-credentials: false
+
+      - name: Build iPlayr
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild \
+            -project iPlayr/iPlayr.xcodeproj \
+            -target iPlayr \
+            -configuration Release \
+            -sdk iphoneos \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/products" \
+            build
+
+      - name: Package IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p Payload
+          cp -R "$RUNNER_TEMP/products/iPlayr.app" Payload/
+          plutil -lint Payload/iPlayr.app/Info.plist
+          lipo -verify_arch arm64 Payload/iPlayr.app/iPlayr
+          zip -qry iPlayr-unsigned.ipa Payload
+          unzip -tq iPlayr-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: iPlayr-unsigned
+          path: iPlayr-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
