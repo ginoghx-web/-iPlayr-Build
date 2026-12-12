@@ -47,7 +47,7 @@ jobs:
           mkdir -p Payload
           cp -R "$RUNNER_TEMP/products/iPlayr.app" Payload/
           plutil -lint Payload/iPlayr.app/Info.plist
-          lipo -verify_arch arm64 Payload/iPlayr.app/iPlayr
+          lipo Payload/iPlayr.app/iPlayr -verify_arch arm64
           zip -qry iPlayr-unsigned.ipa Payload
           unzip -tq iPlayr-unsigned.ipa
 
