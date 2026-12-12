@@ -1,0 +1,80 @@
+name: Play 124
+'on':
+  push:
+    paths: ['.github/workflows/Play.yml']
+  workflow_dispatch:
+    inputs:
+      app:
+        description: App to build
+        type: choice
+        default: All
+        options: [All, PhoneFluid, InstantCamera, FlipClock]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: PhoneFluid
+            repo: paulrobello/phone-fluid
+            revision: 314858025ef41312f360ffb00b33733454f7686d
+            runner: xcode-27
+            folder: .
+          - app: InstantCamera
+            repo: benny202505/InstantCamera
+            revision: 39b74aaa66a6d71507c2d293e3729f24126cc8bc
+            runner: macos-26
+            folder: iOSApp
+          - app: FlipClock
+            repo: ju5tyn/FlipClock
+            revision: 6237f8deea3be612c35b29b9cdf8a6cefec8a0f5
+            runner: macos-26
+            folder: .
+    name: ${{ matrix.app }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      APP: ${{ matrix.app }}
+      BUILD_THIS: ${{ github.event_name == 'push' || inputs.app == 'All' || inputs.app == matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.BUILD_THIS == 'true'
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.revision }}
+          persist-credentials: false
+      - name: Prepare Metal and generate PhoneFluid project
+        if: env.BUILD_THIS == 'true' && matrix.app == 'PhoneFluid'
+        run: |
+          set -euo pipefail
+          command -v xcodegen || brew install xcodegen
+          xcrun -sdk iphoneos metal -v -help >/dev/null 2>&1 || xcodebuild -downloadComponent MetalToolchain
+          xcodegen generate
+      - name: Build for iPhone and package unsigned IPA
+        if: env.BUILD_THIS == 'true'
+        working-directory: ${{ matrix.folder }}
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -project "$APP.xcodeproj" -scheme "$APP" -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Derived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM="" build
+          cd "$RUNNER_TEMP"
+          mkdir -p Payload
+          cp -R "Derived/Build/Products/Release-iphoneos/$APP.app" Payload/
+          bundle="Payload/$APP.app"
+          plutil -lint "$bundle/Info.plist"
+          exe=$(plutil -extract CFBundleExecutable raw "$bundle/Info.plist")
+          lipo "$bundle/$exe" -verify_arch arm64
+          zip -qry "$APP-unsigned.ipa" Payload
+          unzip -tq "$APP-unsigned.ipa"
+          shasum -a 256 "$APP-unsigned.ipa"
+      - uses: actions/upload-artifact@v4
+        if: env.BUILD_THIS == 'true'
+        with:
+          name: ${{ matrix.app }}-unsigned
+          path: ${{ runner.temp }}/${{ matrix.app }}-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
